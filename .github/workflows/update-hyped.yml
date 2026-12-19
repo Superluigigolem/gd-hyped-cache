@@ -1,0 +1,54 @@
+name: Update GD Hyped List
+
+on:
+  schedule:
+    - cron: '*/30 * * * *' # Runs every 30 minutes
+  workflow_dispatch: # Lets you run it manually anytime
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch all Hyped levels from GDBrowser
+        run: |
+          node -e "
+            (async () => {
+              const positions = {};
+              for (let page = 0; page < 100; page++) {
+                if (page > 0) await new Promise(r => setTimeout(r, 300));
+                const res = await fetch(\`https://gdbrowser.com/api/search/*?type=31&page=\${page}\`, {
+                  headers: { 'User-Agent': 'GD-Send-Helper-Bot/1.0' }
+                });
+                if (!res.ok) break;
+                const text = await res.text();
+                if (!text || text === '-1') break;
+                const levels = JSON.parse(text);
+                if (!Array.isArray(levels) || levels.length === 0) break;
+                levels.forEach((lvl, idx) => {
+                  const id = String(lvl.id || '').trim();
+                  if (id && !(id in positions)) positions[id] = page * 10 + idx + 1;
+                });
+                if (levels.length < 10) break;
+              }
+              const fs = require('fs');
+              fs.writeFileSync('hyped.json', JSON.stringify({
+                updatedAt: new Date().toISOString(),
+                count: Object.keys(positions).length,
+                positions
+              }));
+              console.log('Saved', Object.keys(positions).length, 'hyped levels');
+            })();
+          "
+
+      - name: Commit hyped.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add hyped.json
+          git diff --staged --quiet || git commit -m "Update hyped.json"
+          git push
