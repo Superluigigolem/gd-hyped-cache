@@ -14,66 +14,88 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch all Hyped levels from Boomlings
+      - name: Fetch all Hyped levels (GDBrowser + Boomlings fallback)
         run: |
           node -e "
             (async () => {
               const positions = {};
+
+              // 1. Try GDBrowser first (avoids Boomlings datacenter 403)
               for (let page = 0; page < 100; page++) {
-                if (page > 0) await new Promise(r => setTimeout(r, 300));
-                const body = new URLSearchParams({
-                  gameVersion: '22',
-                  binaryVersion: '51',
-                  str: '',
-                  diff: '-',
-                  len: '-',
-                  page: String(page),
-                  total: '0',
-                  uncompleted: '0',
-                  onlyCompleted: '0',
-                  featured: '0',
-                  original: '0',
-                  twoPlayer: '0',
-                  coins: '0',
-                  epic: '0',
-                  type: '31',
-                  secret: 'Wmfd2893gb7',
-                }).toString();
-
-                const res = await fetch('https://www.boomlings.com/database/getGJLevels21.php', {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/x-www-form-urlencoded',
-                    'User-Agent': '',
-                  },
-                  body,
+                if (page > 0) await new Promise(r => setTimeout(r, 250));
+                const res = await fetch('https://gdbrowser.com/api/search/*?type=31&count=10&page=' + page, {
+                  headers: { 'User-Agent': 'GD-Send-Helper-Bot/1.0' },
                 });
-
-                console.log('Page', page, 'status:', res.status);
+                console.log('GDBrowser page', page, 'status:', res.status);
                 if (!res.ok) break;
 
                 const text = await res.text();
-                if (!text || text === '-1' || text.trim().startsWith('<')) {
-                  console.log('Page', page, 'stopped early:', text.slice(0, 80));
-                  break;
-                }
+                if (!text || text === '-1' || text.trim().startsWith('<')) break;
 
-                const levelSection = (text.split('#')[0] || '');
-                const chunks = levelSection.split('|').filter(Boolean);
-                if (chunks.length === 0) break;
+                let levels;
+                try { levels = JSON.parse(text); } catch { break; }
+                if (!Array.isArray(levels) || levels.length === 0) break;
 
-                chunks.forEach((chunk, idx) => {
-                  const parts = chunk.split(':');
-                  for (let i = 0; i < parts.length - 1; i += 2) {
-                    if (parts[i] === '1') {
-                      const id = String(parts[i + 1] || '').trim();
-                      if (id && !(id in positions)) positions[id] = page * 10 + idx + 1;
-                      break;
-                    }
-                  }
+                levels.forEach((lvl, idx) => {
+                  const id = String(lvl.id || '').trim();
+                  if (id && !(id in positions)) positions[id] = page * 10 + idx + 1;
                 });
+                if (levels.length < 10) break;
+              }
 
-                if (chunks.length < 10) break;
+              // 2. Fallback to Boomlings direct if GDBrowser returned 0
+              if (Object.keys(positions).length === 0) {
+                console.log('GDBrowser returned 0, trying Boomlings directly...');
+                for (let page = 0; page < 100; page++) {
+                  if (page > 0) await new Promise(r => setTimeout(r, 300));
+                  const body = new URLSearchParams({
+                    gameVersion: '22',
+                    binaryVersion: '51',
+                    str: '',
+                    diff: '-',
+                    len: '-',
+                    page: String(page),
+                    total: '0',
+                    uncompleted: '0',
+                    onlyCompleted: '0',
+                    featured: '0',
+                    original: '0',
+                    twoPlayer: '0',
+                    coins: '0',
+                    epic: '0',
+                    type: '31',
+                    secret: 'Wmfd2893gb7',
+                  }).toString();
+
+                  const res = await fetch('https://www.boomlings.com/database/getGJLevels21.php', {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/x-www-form-urlencoded',
+                      'User-Agent': '',
+                    },
+                    body,
+                  });
+                  console.log('Boomlings page', page, 'status:', res.status);
+                  if (!res.ok) break;
+
+                  const text = await res.text();
+                  if (!text || text === '-1' || text.trim().startsWith('<')) break;
+
+                  const chunks = (text.split('#')[0] || '').split('|').filter(Boolean);
+                  if (chunks.length === 0) break;
+
+                  chunks.forEach((chunk, idx) => {
+                    const parts = chunk.split(':');
+                    for (let i = 0; i < parts.length - 1; i += 2) {
+                      if (parts[i] === '1') {
+                        const id = String(parts[i + 1] || '').trim();
+                        if (id && !(id in positions)) positions[id] = page * 10 + idx + 1;
+                        break;
+                      }
+                    }
+                  });
+                  if (chunks.length < 10) break;
+                }
               }
 
               const count = Object.keys(positions).length;
