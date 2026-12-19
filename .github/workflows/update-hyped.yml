@@ -2,8 +2,8 @@ name: Update GD Hyped List
 
 on:
   schedule:
-    - cron: '*/30 * * * *' # Runs every 30 minutes
-  workflow_dispatch: # Lets you run it manually anytime
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -14,34 +14,76 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch all Hyped levels from GDBrowser
+      - name: Fetch all Hyped levels from Boomlings
         run: |
           node -e "
             (async () => {
               const positions = {};
               for (let page = 0; page < 100; page++) {
-                if (page > 0) await new Promise(r => setTimeout(r, 300));
-                const res = await fetch(\`https://gdbrowser.com/api/search/*?type=31&page=\${page}\`, {
-                  headers: { 'User-Agent': 'GD-Send-Helper-Bot/1.0' }
+                if (page > 0) await new Promise(r => setTimeout(r, 350));
+                const body = new URLSearchParams({
+                  gameVersion: '22',
+                  binaryVersion: '51',
+                  str: '',
+                  diff: '-',
+                  len: '-',
+                  page: String(page),
+                  total: '0',
+                  uncompleted: '0',
+                  onlyCompleted: '0',
+                  featured: '0',
+                  original: '0',
+                  twoPlayer: '0',
+                  coins: '0',
+                  epic: '0',
+                  type: '31',
+                  secret: 'Wmfd2893gb7',
+                }).toString();
+
+                const res = await fetch('https://www.boomlings.com/database/getGJLevels21.php', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'User-Agent': '',
+                  },
+                  body,
                 });
+
+                console.log('Page', page, 'status:', res.status);
                 if (!res.ok) break;
+
                 const text = await res.text();
-                if (!text || text === '-1') break;
-                const levels = JSON.parse(text);
-                if (!Array.isArray(levels) || levels.length === 0) break;
-                levels.forEach((lvl, idx) => {
-                  const id = String(lvl.id || '').trim();
-                  if (id && !(id in positions)) positions[id] = page * 10 + idx + 1;
+                if (!text || text === '-1' || text.trim().startsWith('<')) {
+                  console.log('Page', page, 'stopped early:', text.slice(0, 80));
+                  break;
+                }
+
+                const levelSection = (text.split('#')[0] || '');
+                const chunks = levelSection.split('|').filter(Boolean);
+                if (chunks.length === 0) break;
+
+                chunks.forEach((chunk, idx) => {
+                  const parts = chunk.split(':');
+                  for (let i = 0; i < parts.length - 1; i += 2) {
+                    if (parts[i] === '1') {
+                      const id = String(parts[i + 1] || '').trim();
+                      if (id && !(id in positions)) positions[id] = page * 10 + idx + 1;
+                      break;
+                    }
+                  }
                 });
-                if (levels.length < 10) break;
+
+                if (chunks.length < 10) break;
               }
+
               const fs = require('fs');
+              const count = Object.keys(positions).length;
               fs.writeFileSync('hyped.json', JSON.stringify({
                 updatedAt: new Date().toISOString(),
-                count: Object.keys(positions).length,
+                count,
                 positions
               }));
-              console.log('Saved', Object.keys(positions).length, 'hyped levels');
+              console.log('Saved', count, 'hyped levels');
             })();
           "
 
