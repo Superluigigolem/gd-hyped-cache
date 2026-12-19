@@ -20,7 +20,7 @@ jobs:
             (async () => {
               const positions = {};
               for (let page = 0; page < 100; page++) {
-                if (page > 0) await new Promise(r => setTimeout(r, 150));
+                if (page > 0) await new Promise(r => setTimeout(r, 300));
                 const body = new URLSearchParams({
                   gameVersion: '22',
                   binaryVersion: '51',
@@ -76,8 +76,14 @@ jobs:
                 if (chunks.length < 10) break;
               }
 
-              const fs = require('fs');
               const count = Object.keys(positions).length;
+              console.log('Fetched', count, 'hyped levels');
+              if (count === 0) {
+                console.log('Skipping write so existing hyped.json is preserved.');
+                process.exit(0);
+              }
+
+              const fs = require('fs');
               fs.writeFileSync('hyped.json', JSON.stringify({
                 updatedAt: new Date().toISOString(),
                 count,
